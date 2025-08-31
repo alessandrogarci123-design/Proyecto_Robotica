@@ -1,0 +1,310 @@
+
+#Proyecto Gabriel Garcia  - Jhon Larreategui
+
+import cv2
+import numpy as np
+import pandas as pd
+from matplotlib import pyplot as plt
+from skimage.measure import label, regionprops
+import os
+import time
+
+#BASE
+#para realizar movimientos en x,y,z se define el valor de la posicion al que se desea que se mueva el robot
+dType.SetPTPCmd(api, dType.PTPMode.PTPMOVLXYZMode, 190 , 0, 40,0, isQueued = 1)[0]
+dType.SetQueuedCmdStartExec(api)
+print(dType.GetHOMEParams(api))
+print(dType.GetKinematics(api))
+dType.SetQueuedCmdStopExec(api)
+time.sleep(3)
+
+#CAPTURA Y PROCESAMIENTO
+# 📂 Carpeta de destino
+carpeta_destino = r"C:\Users\estudiante\Desktop\p1dobot-main\FOTOS"
+if not os.path.exists(carpeta_destino):
+    os.makedirs(carpeta_destino)
+
+# 📄 Excel donde se guardan datos
+archivo_excel = os.path.join(carpeta_destino, "Tabla_Figuras.xlsx")
+
+# 📌 Leer el número de última captura
+if os.path.exists(archivo_excel):
+    tabla_existente = pd.read_excel(archivo_excel)
+    if "Nombre" in tabla_existente.columns and len(tabla_existente) > 0:
+        ultimo_numero = tabla_existente["Nombre"].str.extract(r"(\d+)").dropna().astype(int).max()[0]
+    else:
+        ultimo_numero = 0
+else:
+    tabla_existente = pd.DataFrame(columns=["Area", "Perimetro", "RelacionAspecto",
+                                            "Excentricidad", "Circularidad", "Tipo", "Nombre"])
+    ultimo_numero = 0
+
+
+# 🎥 Abrir cámara
+camara = cv2.VideoCapture(0)
+if not camara.isOpened():
+    print("No se pudo abrir la cámara")
+    exit()
+
+print("Mostrando cámara (presiona 'q' para capturar)")
+
+while True:
+    ret, frame = camara.read()
+    if not ret:
+        print("No se pudo capturar imagen")
+        break
+
+    cv2.imshow("Vista previa", frame)
+
+    if cv2.waitKey(1) & 0xFF == ord('q'):
+        break
+    
+# Guardar imagen como BMP con nombre secuencial
+numero_captura = ultimo_numero + 1
+nombre_imagen = f"captura_{numero_captura}.bmp"
+ruta_foto = os.path.join(carpeta_destino, nombre_imagen)
+cv2.imwrite(ruta_foto, frame)
+print(f"📸 Foto guardada en: {ruta_foto}")
+
+# 🔄 Procesamiento
+img_gris = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+img_rest = cv2.add(img_gris, -50)
+img_mult = cv2.multiply(img_rest, 2)
+img_rest_2 = cv2.add(img_mult, -50)
+img_comp = cv2.bitwise_not(img_rest_2)
+
+_, Umbral_celda = cv2.threshold(img_comp, 0, 255,
+                                cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+
+se = cv2.getStructuringElement(cv2.MORPH_RECT, (10, 10))
+O_celda = cv2.morphologyEx(Umbral_celda, cv2.MORPH_OPEN, se)
+img_close = cv2.morphologyEx(O_celda, cv2.MORPH_CLOSE, se)
+
+# 📏 Obtener características
+etiqueta = label(img_close)
+props = regionprops(etiqueta)
+
+datos_nuevos = []
+tipo_detectado = None  # <-- Guardaremos el tipo aquí
+
+for region in props:
+    area = region.area
+    perimetro = region.perimeter
+    minr, minc, maxr, maxc = region.bbox
+    ancho = maxc - minc
+    alto = maxr - minr
+    relacion_aspecto = ancho / alto if alto != 0 else 0
+    excentricidad = region.eccentricity
+    circularidad = (4 * np.pi * area) / (perimetro ** 2) if perimetro != 0 else 0
+
+    tipo = "Desconocido"
+    if circularidad > 0.62 and excentricidad < 0.75:
+        tipo = "Circulo"
+    elif abs(relacion_aspecto - 1) < 0.4 and circularidad < 0.62:
+        tipo = "Cuadrado"
+    
+    tipo_detectado = tipo
+    datos_nuevos.append({
+        "Area": area,
+        "Perimetro": perimetro,
+        "RelacionAspecto": relacion_aspecto,
+        "Excentricidad": excentricidad,
+        "Circularidad": circularidad,
+        "Tipo": tipo,
+        "Nombre": f"captura_{numero_captura}"
+    })
+
+# 📝 Guardar en Excel
+tabla_final = pd.concat([tabla_existente, pd.DataFrame(datos_nuevos)], ignore_index=True)
+tabla_final.to_excel(archivo_excel, index=False)
+print(f"✅ Datos guardados en: {archivo_excel}")
+
+# Mostrar imagen procesada
+plt.imshow(img_close, cmap='gray')
+plt.title(f"Procesada - captura_{numero_captura}")
+plt.axis('off')
+plt.show()
+
+# Liberar cámara
+camara.release()
+cv2.destroyAllWindows()
+
+
+
+
+#MOVIMIENTO DEL ROBOT
+if tipo_detectado in ["Cuadrado", "Circulo"]:
+    print(f"🔍 Figura detectada: {tipo_detectado}")
+    print("🤖 Iniciando movimiento del robot...")
+    
+    #BASE
+    #para realizar movimientos en x,y,z se define el valor de la posicion al que se desea que se mueva el robot
+    dType.SetPTPCmd(api, dType.PTPMode.PTPMOVLXYZMode, 190 , 0, 40,0, isQueued = 1)[0]
+    dType.SetQueuedCmdStartExec(api)
+    print(dType.GetHOMEParams(api))
+    print(dType.GetKinematics(api))
+    dType.SetQueuedCmdStopExec(api)
+    time.sleep(2)
+   
+    #COGE PIEZA ALTO
+    #para realizar movimientos en x,y,z se define el valor de la posicion al que se desea que se mueva el robot
+    dType.SetPTPCmd(api, dType.PTPMode.PTPMOVLXYZMode, 245 , 0, 40,0, isQueued = 1)[0]
+    dType.SetQueuedCmdStartExec(api)
+    print(dType.GetHOMEParams(api))
+    print(dType.GetKinematics(api))
+    dType.SetQueuedCmdStopExec(api)
+    time.sleep(2)
+    
+    #ENCIENDE Y ABRE
+    dType.SetEndEffectorGripper(api, 1, 0,  )
+    time.sleep(2)
+    
+    #COGE PIEZA BAJO
+    #para realizar movimientos en x,y,z se define el valor de la posicion al que se desea que se mueva el robot
+    dType.SetPTPCmd(api, dType.PTPMode.PTPMOVLXYZMode, 245 , 0, -20,0, isQueued = 1)[0]
+    dType.SetQueuedCmdStartExec(api)
+    print(dType.GetHOMEParams(api))
+    print(dType.GetKinematics(api))
+    dType.SetQueuedCmdStopExec(api)
+    time.sleep(2)
+    
+    #ENCIENDE Y CIERRA
+    dType.SetEndEffectorGripper(api, 1, 1,  )
+    time.sleep(2)
+    
+if tipo_detectado == "Cuadrado":
+    print("🟥 Moviendo a PLACE 1 (Cuadrado)")
+
+    #PLACE 1 ALTO
+    #para realizar movimientos de cada articulacion se define el valor del angulo al que se desea que rote dicha articulacion
+    dType.SetPTPCmd(api, dType.PTPMode.PTPMOVJANGLEMode, 90 , 32, 39,0, isQueued = 1)[0]
+    dType.SetQueuedCmdStartExec(api)
+    print(dType.GetHOMEParams(api))
+    print(dType.GetKinematics(api))
+    dType.SetQueuedCmdStopExec(api)
+    time.sleep(2)
+    
+    #PLACE 1 BAJO
+    #para realizar movimientos en x,y,z se define el valor de la posicion al que se desea que se mueva el robot
+    dType.SetPTPCmd(api, dType.PTPMode.PTPMOVLXYZMode, 0 , 245, -20,90, isQueued = 1)[0]
+    dType.SetQueuedCmdStartExec(api)
+    print(dType.GetHOMEParams(api))
+    print(dType.GetKinematics(api))
+    dType.SetQueuedCmdStopExec(api)
+    time.sleep(2)
+    
+    #ENCIENDE Y ABRE
+    dType.SetEndEffectorGripper(api, 1, 0,  )
+    time.sleep(2)
+
+    #APAGA
+    dType.SetEndEffectorGripper(api, 0, 0,  )
+    time.sleep(2)
+
+    #PLACE 1 ALTO
+    #para realizar movimientos de cada articulacion se define el valor del angulo al que se desea que rote dicha articulacion
+    dType.SetPTPCmd(api, dType.PTPMode.PTPMOVJANGLEMode, 90 , 32, 39,0, isQueued = 1)[0]
+    dType.SetQueuedCmdStartExec(api)
+    print(dType.GetHOMEParams(api))
+    print(dType.GetKinematics(api))
+    dType.SetQueuedCmdStopExec(api)
+    time.sleep(2)
+
+
+elif tipo_detectado == "Circulo":
+    print("⚪ Moviendo a PLACE 2 (Círculo)")
+
+    #PLACE 2 ALTO 
+    #para realizar movimientos de cada articulacion se define el valor del angulo al que se desea que rote dicha articulacion
+    dType.SetPTPCmd(api, dType.PTPMode.PTPMOVJANGLEMode, 70 , 42, 33,25, isQueued = 1)[0]
+    dType.SetQueuedCmdStartExec(api)
+    print(dType.GetHOMEParams(api))
+    print(dType.GetKinematics(api))
+    dType.SetQueuedCmdStopExec(api)
+    time.sleep(2)
+    
+    #PLACE 2 BAJO 
+    #para realizar movimientos en x,y,z se define el valor de la posicion al que se desea que se mueva el robot
+    dType.SetPTPCmd(api, dType.PTPMode.PTPMOVJANGLEMode, 70 , 52, 44,25, isQueued = 1)[0]
+    dType.SetQueuedCmdStartExec(api)
+    print(dType.GetHOMEParams(api))
+    print(dType.GetKinematics(api))
+    dType.SetQueuedCmdStopExec(api)
+    time.sleep(2)   
+    
+    #ENCIENDE Y ABRE
+    dType.SetEndEffectorGripper(api, 1, 0,  )
+    time.sleep(2)
+
+    #APAGA
+    dType.SetEndEffectorGripper(api, 0, 0,  )
+    time.sleep(2)
+    
+    #PLACE 2 ALTO 
+    #para realizar movimientos de cada articulacion se define el valor del angulo al que se desea que rote dicha articulacion
+    dType.SetPTPCmd(api, dType.PTPMode.PTPMOVJANGLEMode, 70 , 42, 33,25, isQueued = 1)[0]
+    dType.SetQueuedCmdStartExec(api)
+    print(dType.GetHOMEParams(api))
+    print(dType.GetKinematics(api))
+    dType.SetQueuedCmdStopExec(api)
+    time.sleep(2)            
+
+elif tipo_detectado == "Desconocido":
+    print("⚪ Moviendo a PLACE 3 (Desconocido)")
+
+    #PLACE 3 ALTO 
+    #para realizar movimientos de cada articulacion se define el valor del angulo al que se desea que rote dicha articulacion
+    dType.SetPTPCmd(api, dType.PTPMode.PTPMOVJANGLEMode, 55 , 59, 20,40, isQueued = 1)[0]
+    dType.SetQueuedCmdStartExec(api)
+    print(dType.GetHOMEParams(api))
+    print(dType.GetKinematics(api))
+    dType.SetQueuedCmdStopExec(api)
+    time.sleep(2)
+
+    #PLACE 3 BAJO 
+    #para realizar movimientos en x,y,z se define el valor de la posicion al que se desea que se mueva el robot
+    dType.SetPTPCmd(api, dType.PTPMode.PTPMOVJANGLEMode, 55 , 69, 30,40, isQueued = 1)[0]
+    dType.SetQueuedCmdStartExec(api)
+    print(dType.GetHOMEParams(api))
+    print(dType.GetKinematics(api))
+    dType.SetQueuedCmdStopExec(api)
+    time.sleep(2)
+
+    #ENCIENDE Y ABRE
+    dType.SetEndEffectorGripper(api, 1, 0,  )
+    time.sleep(2)
+
+    #APAGA
+    dType.SetEndEffectorGripper(api, 0, 0,  )
+    time.sleep(2)
+
+    #PLACE 3 ALTO 
+    #para realizar movimientos de cada articulacion se define el valor del angulo al que se desea que rote dicha articulacion
+    dType.SetPTPCmd(api, dType.PTPMode.PTPMOVJANGLEMode, 55 , 59, 20,40, isQueued = 1)[0]
+    dType.SetQueuedCmdStartExec(api)
+    print(dType.GetHOMEParams(api))
+    print(dType.GetKinematics(api))
+    dType.SetQueuedCmdStopExec(api)
+    time.sleep(2)
+
+
+
+#HOME DESPUES DE DEJAR PIEZA
+#para realizar movimientos de cada articulacion se define el valor del angulo al que se desea que rote dicha articulacion
+dType.SetPTPCmd(api, dType.PTPMode.PTPMOVJANGLEMode, 0 , 7, 40,0, isQueued = 1)[0]
+dType.SetQueuedCmdStartExec(api)
+print(dType.GetHOMEParams(api))
+print(dType.GetKinematics(api))
+dType.SetQueuedCmdStopExec(api)
+time.sleep(2)
+
+#BASE
+#para realizar movimientos en x,y,z se define el valor de la posicion al que se desea que se mueva el robot
+dType.SetPTPCmd(api, dType.PTPMode.PTPMOVLXYZMode, 190 , 0, 40,0, isQueued = 1)[0]
+dType.SetQueuedCmdStartExec(api)
+print(dType.GetHOMEParams(api))
+print(dType.GetKinematics(api))
+dType.SetQueuedCmdStopExec(api)
+time.sleep(2)
+
+print("✅ Movimiento finalizado.")
